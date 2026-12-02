@@ -12,16 +12,18 @@ use PrivateBin\I18n;
 <?php
 if (empty($ERROR)) :
 ?>
-		<p>
-			<?php
-				echo I18n::_('Your document is <a id="pasteurl" href="%s">%s</a> <span id="copyhint">(Hit <kbd>%s</kbd>+<kbd>c</kbd> to copy)</span>', $SHORTURL, $SHORTURL, I18n::getCopyHotkey());
-			?>
-		</p>
+		<div id="shortenersuccess">
+			<p>
+				<?php
+					echo I18n::_('Your document is <a id="pasteurl" href="%s">%s</a> <span id="copyhint">(Hit <kbd>%s</kbd>+<kbd>c</kbd> to copy)</span>', $SHORTURL, $SHORTURL, I18n::getCopyHotkey());
+				?>
+			</p>
+		</div>
 <?php
 else:
 ?>
 		<div id="errormessage">
-			<p><?php echo I18n::_('Could not create document: %s', $ERROR); ?></p>
+			<p><?php echo I18n::encode($ERROR); ?></p>
 		</div>
 <?php
 endif;

@@ -2014,14 +2014,9 @@ window.PrivateBin = (function () {
                 .then(data => PasteStatus.extractUrl(data))
                 .catch(error => {
                     console.error('Shortener error:', error);
-                    // we don't know why it failed, could be CORS of the external
-                    // server not setup properly, in which case we follow old
-                    // behavior to open it in new tab
-                    window.open(
-                        `${shortenButton.dataset.shortener}${encodeURIComponent(pasteUrl.href)}`,
-                        '_blank',
-                        'noopener, noreferrer'
-                    );
+                    // show error in-page and keep the original link intact;
+                    // the shorten button remains enabled for manual retry
+                    Alert.showError('URL shortener is not available. The original link is preserved.');
                 });
         }
 
@@ -2117,7 +2112,43 @@ window.PrivateBin = (function () {
                 response = JSON.stringify(response);
             }
             if (typeof response === 'string' && response.length > 0) {
-                const shortUrlMatcher = /https?:\/\/[^\s"<]+/g; // JSON API will have URL in quotes, XML in tags
+                // check for error response from the shortener proxy template
+                const errorMatch = /<div\s+id="errormessage"[^>]*>([\s\S]*?)<\/div>/i.exec(response);
+                if (errorMatch) {
+                    // extract plain text from the error div
+                    const tempDiv = document.createElement('div');
+                    tempDiv.innerHTML = errorMatch[1];
+                    const errorText = (tempDiv.textContent || tempDiv.innerText || '').trim();
+                    if (errorText) {
+                        Alert.showError(errorText);
+                    } else {
+                        Alert.showError('URL shortener failed. The original link is preserved.');
+                    }
+                    // do NOT replace the original paste URL
+                    return;
+                }
+
+                // check for success response from the shortener proxy template
+                const successMatch = /<a\s+[^>]*id="pasteurl"[^>]*href="([^"]*)"[^>]*>/i.exec(response);
+                if (successMatch) {
+                    const shortUrl = successMatch[1];
+                    if (typeof shortUrl === 'string' && shortUrl.length > 0) {
+                        // we disable the button to avoid calling shortener again
+                        if (shortenButton) {
+                            shortenButton.classList.add('buttondisabled');
+                        }
+                        // update link
+                        pasteUrl.textContent = shortUrl;
+                        pasteUrl.href = shortUrl;
+                        // we pre-select the link so that the user only has to [Ctrl]+[c] the link
+                        Helper.selectText(pasteUrl);
+                        CopyToClipboard.setUrl(shortUrl);
+                        return;
+                    }
+                }
+
+                // fallback: regex-based extraction for non-proxy direct shortener mode
+                const shortUrlMatcher = /https?:\/\/[^\s"<]+/g;
                 const shortUrl = (response.match(shortUrlMatcher) || []).filter(function (urlRegExMatch) {
                     if (typeof URL.canParse === 'function') {
                         return URL.canParse(urlRegExMatch);
@@ -2132,6 +2163,11 @@ window.PrivateBin = (function () {
                     return a.length - b.length; // shortest first
                 })[0];
                 if (typeof shortUrl === 'string' && shortUrl.length > 0) {
+                    // validate: the extracted URL must not be the original paste URL
+                    if (pasteUrl && pasteUrl.href && shortUrl === pasteUrl.href) {
+                        Alert.showError('URL shortener returned the original link. The original link is preserved.');
+                        return;
+                    }
                     // we disable the button to avoid calling shortener again
                     if (shortenButton) {
                         shortenButton.classList.add('buttondisabled');
