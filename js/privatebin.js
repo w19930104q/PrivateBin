@@ -2898,7 +2898,9 @@ window.PrivateBin = (function () {
             attachmentsData = [],
             files,
             fileInput,
-            dragAndDropFileNames,
+            dragAndDropFileNames;
+
+        let readFileGeneration = 0,
             dropzone;
 
         /**
@@ -3088,6 +3090,7 @@ window.PrivateBin = (function () {
          * @function
          */
         me.removeAttachmentData = function () {
+            ++readFileGeneration;
             files = [];
             attachmentsData = [];
         };
@@ -3263,6 +3266,8 @@ window.PrivateBin = (function () {
         function readFileData(loadedFiles = []) {
             // Clear old cache
             me.removeAttachmentData();
+            const generation = readFileGeneration;
+            files = [];
 
             if (typeof FileReader === 'undefined') {
                 // revert loading status…
@@ -3289,6 +3294,7 @@ window.PrivateBin = (function () {
                     const fileReader = new FileReader();
 
                     fileReader.onload = function (event) {
+                        if (generation !== readFileGeneration) return;
                         const dataURL = event.target.result;
                         if (dataURL) {
                             // index is supplied by the files array iteration.
@@ -5446,7 +5452,12 @@ window.PrivateBin = (function () {
                 cipherMessage['nickname'] = nickname;
             }
 
-            await ServerInteraction.setCipherMessage(cipherMessage).catch(Alert.showError);
+            try {
+                await ServerInteraction.setCipherMessage(cipherMessage);
+            } catch (err) {
+                Alert.showError(err);
+                return;
+            }
             ServerInteraction.run();
         };
 
@@ -5477,6 +5488,11 @@ window.PrivateBin = (function () {
                 // revert loading status…
                 Alert.hideLoading();
                 TopNav.showCreateButtons();
+
+                // clean up attachment state so a failed upload
+                // does not leave behind stale data that could be
+                // accidentally re-submitted
+                AttachmentViewer.removeAttachment();
                 return;
             }
 
@@ -5490,6 +5506,11 @@ window.PrivateBin = (function () {
                 // revert loading status…
                 Alert.hideLoading();
                 TopNav.showCreateButtons();
+
+                // clean up attachment state so a failed upload
+                // does not leave behind stale data that could be
+                // accidentally re-submitted
+                AttachmentViewer.removeAttachment();
 
                 // show error message
                 Alert.showError(
@@ -5572,7 +5593,12 @@ window.PrivateBin = (function () {
             }
 
             // encrypt message
-            await ServerInteraction.setCipherMessage(cipherMessage).catch(Alert.showError);
+            try {
+                await ServerInteraction.setCipherMessage(cipherMessage);
+            } catch (err) {
+                Alert.showError(err);
+                return;
+            }
 
             // send data
             ServerInteraction.run();
