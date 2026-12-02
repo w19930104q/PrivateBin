@@ -227,6 +227,7 @@ class GoogleCloudStorage extends AbstractData
                     $comment = [];
                 }
                 $comment['id'] = basename($key->name());
+                $comment['parentid'] = basename(dirname($key->name()));
                 $slot = $this->getOpenSlot($comments, (int) $comment['meta']['created']);
                 $comments[$slot] = $comment;
             }

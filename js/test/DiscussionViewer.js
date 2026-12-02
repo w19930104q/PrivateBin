@@ -79,6 +79,7 @@ describe('DiscussionViewer', function () {
                         comment.getCreated = function() { return comment.meta.postdate; };
                         comment.getIcon = function() { return comment.meta.vizhash; };
                         PrivateBin.DiscussionViewer.addComment(comment, comment.data, comment.meta.nickname);
+                        PrivateBin.DiscussionViewer.renderPendingComments();
                     });
                     results.push(
                         document.getElementById('discussion').classList.contains('hidden')

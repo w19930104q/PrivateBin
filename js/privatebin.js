@@ -3527,6 +3527,7 @@ window.PrivateBin = (function () {
             replyNickname,
             replyStatus,
             commentContainer,
+            pendingComments,
             replyCommentId;
 
         /**
@@ -3641,6 +3642,65 @@ window.PrivateBin = (function () {
          * @param {string} nickname
          */
         me.addComment = function (comment, commentText, nickname) {
+            pendingComments.push({comment: comment, commentText: commentText, nickname: nickname});
+        };
+
+        /**
+         * renders all pending comments in parent-first order
+         *
+         * @name   DiscussionViewer.renderPendingComments
+         * @function
+         */
+        me.renderPendingComments = function () {
+            const childrenOf = {};
+            const commentMap = {};
+            for (let i = 0; i < pendingComments.length; i++) {
+                const entry = pendingComments[i];
+                commentMap[entry.comment.id] = entry;
+                const pid = entry.comment.parentid;
+                if (!childrenOf[pid]) {
+                    childrenOf[pid] = [];
+                }
+                childrenOf[pid].push(entry);
+            }
+
+            const pasteId = Model.getPasteId();
+            const rendered = {};
+
+            function renderChildrenOf(parentId, parentDomNode) {
+                const kids = childrenOf[parentId];
+                if (!kids) {
+                    return;
+                }
+                for (let i = 0; i < kids.length; i++) {
+                    const entry = kids[i];
+                    if (rendered[entry.comment.id]) {
+                        continue;
+                    }
+                    rendered[entry.comment.id] = true;
+                    const el = _renderOneComment(entry.comment, entry.commentText, entry.nickname, parentDomNode);
+                    renderChildrenOf(entry.comment.id, el);
+                }
+            }
+
+            renderChildrenOf(pasteId, commentContainer);
+            pendingComments.length = 0;
+        };
+
+        /**
+         * renders a single comment element and returns it
+         *
+         * @name   _renderOneComment
+         * @private
+         * @function
+         * @param {Comment} comment
+         * @param {string} commentText
+         * @param {string} nickname
+         * @param {HTMLElement} parentDomNode
+         * @return {HTMLElement|null}
+         */
+        function _renderOneComment(comment, commentText, nickname, parentDomNode) {
+
             if (commentText === '') {
                 commentText = 'comment decryption failed';
             }
@@ -3648,12 +3708,12 @@ window.PrivateBin = (function () {
             // create new comment based on template
             const commentEntry = Model.getTemplate('comment');
             if (!commentEntry) {
-                return;
+                return null;
             }
             commentEntry.id = 'comment_' + comment.id;
             const commentEntryData = commentEntry.querySelector('div.commentdata');
             if (!commentEntryData) {
-                return;
+                return null;
             }
 
             // set & parse text
@@ -3709,16 +3769,8 @@ window.PrivateBin = (function () {
                 }
             }
 
-            // starting point (default value/fallback)
-            let place = commentContainer;
-
-            // if parent comment exists
-            const parentComment = document.getElementById('comment_' + comment.parentid);
-            if (parentComment) {
-                // use parent as position for new comment, so it is shifted
-                // to the right
-                place = parentComment;
-            }
+            // use the provided parent DOM node (or fall back to commentContainer)
+            const place = parentDomNode || commentContainer;
 
             // attach button handler before inserting
             const replyButton = commentEntry.querySelector('button');
@@ -3728,7 +3780,8 @@ window.PrivateBin = (function () {
 
             // finally append comment
             place.appendChild(commentEntry);
-        };
+            return commentEntry;
+        }
 
         /**
          * finishes the discussion area after last comment
@@ -3758,6 +3811,7 @@ window.PrivateBin = (function () {
          */
         me.prepareNewDiscussion = function () {
             commentContainer.innerHTML = '';
+            pendingComments = [];
             discussion.classList.add('hidden');
 
             // (re-)init templates
@@ -5718,24 +5772,35 @@ window.PrivateBin = (function () {
                 );
             }
             return Promise.all(commentDecryptionPromises).then(function (plaintexts) {
+                // collect IDs of all comments that passed isBoundTo
+                const boundIds = {};
                 for (let i = 0; i < paste.comments.length; ++i) {
                     // i is bounded by both result arrays.
                     // eslint-disable-next-line security/detect-object-injection
                     if (plaintexts[i][0].length === 0) {
                         continue;
                     }
+                    boundIds[paste.comments[i].id] = true;
+                }
+
+                // second pass: only add comments whose parent is also bound (cascade skip orphans)
+                for (let i = 0; i < paste.comments.length; ++i) {
+                    // i is bounded by both result arrays.
+                    // eslint-disable-next-line security/detect-object-injection
+                    if (plaintexts[i][0].length === 0) {
+                        continue;
+                    }
+                    const cmt = paste.comments[i];
+                    if (cmt.parentid !== Model.getPasteId() && !boundIds[cmt.parentid]) {
+                        continue;
+                    }
                     DiscussionViewer.addComment(
-                        // i is bounded by the comments array loop.
-                        // eslint-disable-next-line security/detect-object-injection
-                        paste.comments[i],
-                        // i is bounded by the plaintexts array loop.
-                        // eslint-disable-next-line security/detect-object-injection
+                        cmt,
                         plaintexts[i][0],
-                        // i is bounded by the plaintexts array loop.
-                        // eslint-disable-next-line security/detect-object-injection
                         plaintexts[i][1]
                     );
                 }
+                DiscussionViewer.renderPendingComments();
             });
         }
 
