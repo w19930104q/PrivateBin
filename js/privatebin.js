@@ -1370,8 +1370,8 @@ window.PrivateBin = (function () {
             try {
                 return await decompress(plaintext, spec[7], zlib);
             } catch (err) {
-                Alert.showError(err);
-                return err;
+                console.error(err);
+                return '';
             }
         };
 
@@ -2245,15 +2245,8 @@ window.PrivateBin = (function () {
             // get input
             password = passwordDecrypt.value;
 
-            // hide modal
-            if (bootstrap5PasswordModal) {
-                bootstrap5PasswordModal.hide();
-            } else {
-                if (passwordModal) {
-                    passwordModal.classList.remove('show');
-                    passwordModal.style.display = 'none';
-                }
-            }
+            // clear any previous error shown inside the modal
+            Prompt.clearPasswordError();
 
             PasteDecrypter.run();
         }
@@ -2320,6 +2313,70 @@ window.PrivateBin = (function () {
         };
 
         /**
+         * hides the password modal dialog
+         *
+         * @name   Prompt.hidePasswordModal
+         * @function
+         */
+        me.hidePasswordModal = function () {
+            if (bootstrap5PasswordModal) {
+                bootstrap5PasswordModal.hide();
+            } else if (passwordModal) {
+                passwordModal.classList.remove('show');
+                passwordModal.style.display = 'none';
+            }
+        };
+
+        /**
+         * shows an error message inside the password modal
+         *
+         * @name   Prompt.showPasswordError
+         * @function
+         * @param  {string} message
+         */
+        me.showPasswordError = function (message) {
+            // highlight the password field
+            if (passwordDecrypt) {
+                passwordDecrypt.classList.add('is-invalid');
+            }
+            // try to find or create an error element in the modal form
+            let errorEl = document.getElementById('passwordError');
+            if (!errorEl && passwordModal) {
+                const form = document.getElementById('passwordform');
+                if (form) {
+                    errorEl = document.createElement('div');
+                    errorEl.id = 'passwordError';
+                    errorEl.className = 'invalid-feedback d-block text-danger small';
+                    form.insertBefore(errorEl, form.firstChild);
+                }
+            }
+            if (errorEl) {
+                errorEl.textContent = message;
+            }
+            // keep focus on the password field for immediate correction
+            if (passwordDecrypt) {
+                passwordDecrypt.select();
+                passwordDecrypt.focus();
+            }
+        };
+
+        /**
+         * clears any error shown inside the password modal
+         *
+         * @name   Prompt.clearPasswordError
+         * @function
+         */
+        me.clearPasswordError = function () {
+            if (passwordDecrypt) {
+                passwordDecrypt.classList.remove('is-invalid');
+            }
+            const errorEl = document.getElementById('passwordError');
+            if (errorEl) {
+                errorEl.textContent = '';
+            }
+        };
+
+        /**
          * resets the password to an empty string
          *
          * @name   Prompt.reset
@@ -2329,8 +2386,6 @@ window.PrivateBin = (function () {
             // reset internal
             password = '';
 
-            // and also reset UI
-            passwordDecrypt.value = '';
         };
 
         /**
@@ -3676,12 +3731,13 @@ window.PrivateBin = (function () {
                 }
             }
 
-            // set date
-            const created = comment.getCreated();
-            const commentDate = created === 0 ? '' : ' (' + (new Date(created * 1000).toLocaleString()) + ')';
+            // set the comment ID as a data attribute for potential
+            // future use, but do NOT display the unencrypted server-side
+            // meta.created timestamp — that would leak metadata to any
+            // reader who can see the discussion without the decryption key.
             const dateSpan = commentEntry.querySelector('span.commentdate');
             if (dateSpan) {
-                dateSpan.textContent = commentDate;
+                dateSpan.textContent = '';
                 dateSpan.setAttribute('title', 'CommentID: ' + comment.id);
             }
 
@@ -5606,11 +5662,15 @@ window.PrivateBin = (function () {
          * @return {Promise<false|string>} false, when unsuccessful or string (decrypted data)
          */
         async function decryptOrPromptPassword(key, password, cipherdata) {
-            // try decryption without password
+            // try decryption
             const plaindata = await CryptTool.decipher(key, password, cipherdata);
 
+            // decipher may return an Error object on decompression failure —
+            // normalize to a string so the length check works reliably
+            const plaintext = (typeof plaindata === 'string') ? plaindata : '';
+
             // if it fails, request password
-            if (plaindata.length === 0 && password.length === 0) {
+            if (plaintext.length === 0 && password.length === 0) {
                 // show prompt
                 Prompt.requestPassword();
 
@@ -5620,11 +5680,11 @@ window.PrivateBin = (function () {
             }
 
             // if all tries failed, we can only return an error
-            if (plaindata.length === 0) {
+            if (plaintext.length === 0) {
                 return false;
             }
 
-            return plaindata;
+            return plaintext;
         }
 
         /**
@@ -5650,14 +5710,18 @@ window.PrivateBin = (function () {
                     throw 'waiting on user to provide a password';
                 } else {
                     Alert.hideLoading();
-                    // reset password, so it can be re-entered
-                    Prompt.reset();
-                    TopNav.showRetryButton();
-                    throw 'Could not decrypt data. Did you enter a wrong password? Retry with the button at the top.';
+                    // wrong password — mark the field and let the user
+                    // correct it in-place (modal stays open)
+                    Prompt.showPasswordError(
+                        'Could not decrypt data (wrong password).'
+                    );
+                    throw 'decryption failed';
                 }
             }
 
             const pasteMessage = JSON.parse(pastePlain);
+            // password was correct — hide the password modal
+            Prompt.hidePasswordModal();
             if (pasteMessage.hasOwnProperty('attachment') && pasteMessage.hasOwnProperty('attachment_name')) {
                 if (Array.isArray(pasteMessage.attachment) && Array.isArray(pasteMessage.attachment_name)) {
                     pasteMessage.attachment.forEach((attachment, key) => {
@@ -5693,21 +5757,18 @@ window.PrivateBin = (function () {
             // remove potential previous discussion
             DiscussionViewer.prepareNewDiscussion();
 
-            const commentDecryptionPromises = [];
-            // iterate over comments
-            for (let i = 0; i < paste.comments.length; ++i) {
-                // i is bounded by the comments array loop.
-                // eslint-disable-next-line security/detect-object-injection
-                const comment = new Comment(paste.comments[i]);
-                // i is bounded by the comments array loop.
-                // eslint-disable-next-line security/detect-object-injection
-                paste.comments[i] = comment;
-                // skip comments that were moved from another document or parent
+            // build Comment objects in a separate array so the original
+            // paste.comments is never mutated — a prior failed attempt must
+            // not contaminate the paste object for subsequent retries.
+            const comments = paste.comments.map(function (raw) {
+                return new Comment(raw);
+            });
+
+            const commentDecryptionPromises = comments.map(function (comment) {
                 if (!comment.isBoundTo(Model.getPasteId())) {
-                    commentDecryptionPromises.push(Promise.resolve(['', '']));
-                    continue;
+                    return Promise.resolve(['', '']);
                 }
-                commentDecryptionPromises.push(
+                return (
                     CryptTool.decipher(key, password, comment.getCipherData()).then(function (commentJson) {
                         const commentMessage = JSON.parse(commentJson);
                         return [
@@ -5716,9 +5777,10 @@ window.PrivateBin = (function () {
                         ];
                     })
                 );
-            }
+            });
+
             return Promise.all(commentDecryptionPromises).then(function (plaintexts) {
-                for (let i = 0; i < paste.comments.length; ++i) {
+                for (let i = 0; i < comments.length; ++i) {
                     // i is bounded by both result arrays.
                     // eslint-disable-next-line security/detect-object-injection
                     if (plaintexts[i][0].length === 0) {
@@ -5727,7 +5789,7 @@ window.PrivateBin = (function () {
                     DiscussionViewer.addComment(
                         // i is bounded by the comments array loop.
                         // eslint-disable-next-line security/detect-object-injection
-                        paste.comments[i],
+                        comments[i],
                         // i is bounded by the plaintexts array loop.
                         // eslint-disable-next-line security/detect-object-injection
                         plaintexts[i][0],
@@ -5770,12 +5832,17 @@ window.PrivateBin = (function () {
             AttachmentViewer.removeAttachment();
 
             // decrypt paste & attachments
-            decryptionPromises.push(decryptPaste(paste, key, password));
-
-            // if the discussion is opened on this document, display it
-            if (paste.isDiscussionEnabled()) {
-                decryptionPromises.push(decryptComments(paste, key, password));
-            }
+            decryptionPromises.push(
+                decryptPaste(paste, key, password).then(function () {
+                    // decrypt comments only after paste succeeds —
+                    // running them concurrently would let decryptComments
+                    // mutate paste.comments in-place during a failed
+                    // paste-decryption attempt (see #decryptComments).
+                    if (paste.isDiscussionEnabled()) {
+                        return decryptComments(paste, key, password);
+                    }
+                })
+            );
 
             // shows the remaining time (until) deletion
             PasteStatus.showRemainingTime(paste);
@@ -5805,8 +5872,14 @@ window.PrivateBin = (function () {
 
                 })
                 .catch((err) => {
-                    // wait for the user to type in the password,
-                    // then PasteDecrypter.run will be called again
+                    // 'waiting on user' is a normal state, not an error —
+                    // the password modal is already shown by Prompt.requestPassword()
+                    if (typeof err === 'string' && (
+                        err.startsWith('waiting on user') ||
+                        err === 'decryption failed'
+                    )) {
+                        return;
+                    }
                     Alert.showError(err);
                 });
         };
