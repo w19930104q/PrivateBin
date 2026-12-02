@@ -252,6 +252,79 @@ class Database extends AbstractData
     }
 
     /**
+     * Atomically read and delete a paste.
+     *
+     * Uses a database DELETE ... RETURNING (or SELECT FOR UPDATE + DELETE in a
+     * transaction) to ensure at-most-once delivery for burn-after-reading pastes.
+     *
+     * @access public
+     * @param  string $pasteid
+     * @return array|false
+     */
+    public function readAndDelete($pasteid)
+    {
+        $paste = false;
+        try {
+            if ($this->_type === 'pgsql' || $this->_type === 'sqlite') {
+                $row = $this->_select(
+                    'DELETE FROM "' . $this->_sanitizeIdentifier('paste') .
+                    '" WHERE "dataid" = ? RETURNING *',
+                    [$pasteid],
+                    true
+                );
+            } else {
+                $this->_db->beginTransaction();
+                try {
+                    $row = $this->_select(
+                        'SELECT * FROM "' . $this->_sanitizeIdentifier('paste') .
+                        '" WHERE "dataid" = ? FOR UPDATE',
+                        [$pasteid],
+                        true
+                    );
+                    if ($row !== false) {
+                        $this->_exec(
+                            'DELETE FROM "' . $this->_sanitizeIdentifier('paste') .
+                            '" WHERE "dataid" = ?',
+                            [$pasteid]
+                        );
+                    }
+                    $this->_db->commit();
+                } catch (Exception $e) {
+                    $this->_db->rollBack();
+                    throw $e;
+                }
+            }
+        } catch (PDOException $e) {
+            error_log('Error while performing atomic read-and-delete: ' . $e->getMessage());
+            return false;
+        }
+
+        if ($row === false) {
+            return false;
+        }
+
+        try {
+            $paste = Json::decode($row['data']);
+        } catch (JsonException $e) {
+            error_log('Error while reading a paste from the database: ' . $e->getMessage());
+            $paste = [];
+        }
+
+        try {
+            $paste['meta'] = Json::decode($row['meta']);
+        } catch (JsonException $e) {
+            error_log('Error while reading a paste from the database: ' . $e->getMessage());
+            $paste['meta'] = [];
+        }
+        $expire_date = (int) $row['expiredate'];
+        if ($expire_date > 0) {
+            $paste['meta']['expire_date'] = $expire_date;
+        }
+
+        return $paste;
+    }
+
+    /**
      * Create a comment in a paste.
      *
      * @access public

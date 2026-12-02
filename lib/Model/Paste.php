@@ -57,6 +57,14 @@ class Paste extends AbstractModel
             throw new TranslatedException(Controller::GENERIC_ERROR, 64);
         }
 
+        // check if non-expired burn after reading paste needs to be deleted
+        if (($data['adata'][self::ADATA_BURN_AFTER_READING] ?? 0) === 1) {
+            $data = $this->_store->readAndDelete($this->getId());
+            if ($data === false) {
+                throw new TranslatedException(Controller::GENERIC_ERROR, 64);
+            }
+        }
+
         // check if paste has expired and delete it if necessary.
         if (array_key_exists('expire_date', $data['meta'])) {
             $now = time();
@@ -70,11 +78,6 @@ class Paste extends AbstractModel
         }
         if (array_key_exists('created', $data['meta'])) {
             unset($data['meta']['created']);
-        }
-
-        // check if non-expired burn after reading paste needs to be deleted
-        if (($data['adata'][self::ADATA_BURN_AFTER_READING] ?? 0) === 1) {
-            $this->delete();
         }
 
         $data['comments'] = array_values($this->getComments());

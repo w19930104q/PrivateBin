@@ -63,6 +63,17 @@ abstract class AbstractData
     abstract public function exists($pasteid);
 
     /**
+     * Atomically read and delete a paste, returning its data or false if
+     * the paste was already deleted by a concurrent request. This is used
+     * for burn-after-reading pastes to ensure at-most-once delivery.
+     *
+     * @access public
+     * @param  string $pasteid
+     * @return array|false
+     */
+    abstract public function readAndDelete($pasteid);
+
+    /**
      * Create a comment in a paste.
      *
      * @access public

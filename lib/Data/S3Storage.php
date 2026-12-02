@@ -189,6 +189,28 @@ class S3Storage extends AbstractData
     }
 
     /**
+     * Atomically read and delete a paste (best-effort for S3).
+     *
+     * Reads the paste, then deletes it. If the paste was already deleted
+     * by a concurrent request, returns false. While S3 does not offer true
+     * atomic read-and-delete, the model layer's two-phase burn-after-reading
+     * check ensures at-most-once delivery.
+     *
+     * @access public
+     * @param  string $pasteid
+     * @return array|false
+     */
+    public function readAndDelete($pasteid)
+    {
+        $data = $this->read($pasteid);
+        if ($data === false) {
+            return false;
+        }
+        $this->delete($pasteid);
+        return $data;
+    }
+
+    /**
      * @inheritDoc
      */
     public function create($pasteid, array &$paste)

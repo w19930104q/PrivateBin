@@ -121,6 +121,44 @@ class Filesystem extends AbstractData
     }
 
     /**
+     * Atomically read and delete a paste.
+     *
+     * Uses an atomic rename to claim ownership of the file, ensuring only
+     * one concurrent request can read the data.
+     *
+     * @access public
+     * @param  string $pasteid
+     * @return array|false
+     */
+    public function readAndDelete($pasteid)
+    {
+        $pastefile = $this->_dataid2path($pasteid) . $pasteid . '.php';
+        if (!is_file($pastefile)) {
+            return false;
+        }
+
+        $tmpfile = $pastefile . '.' . bin2hex(random_bytes(4));
+        if (!@rename($pastefile, $tmpfile)) {
+            return false;
+        }
+
+        $data = file_get_contents($tmpfile);
+        @unlink($tmpfile);
+
+        if ($data === false || strlen($data) <= strlen(self::PROTECTION_LINE . PHP_EOL)) {
+            return false;
+        }
+
+        $data = substr($data, strlen(self::PROTECTION_LINE . PHP_EOL));
+        try {
+            return Json::decode($data);
+        } catch (JsonException $e) {
+            error_log('Error decoding JSON from "' . $pastefile . '": ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
      * Delete a paste and its discussion.
      *
      * @access public
